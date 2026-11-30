@@ -1,0 +1,1878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <title>Desk Clock</title>
+  <style>
+    /* =========================================================================
+       1. AMOLED DESIGN TOKENS & RESET
+       ========================================================================= */
+    :root {
+      --bg-amoled: #000000;
+      --text-primary: #F5F5F7;
+      --ui-muted: #4A4A4F;
+      --nav-muted: #55555A;
+      --gold: #D4AF37;
+      --gold-bright: #F0CF65;
+      --gold-glow: rgba(212, 175, 55, 0.25);
+      --gold-glow-strong: rgba(212, 175, 55, 0.55);
+      --surface-subtle: rgba(255, 255, 255, 0.03);
+      --surface-active: rgba(212, 175, 55, 0.12);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --transition-view: 250ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: var(--bg-amoled);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    button {
+      font-family: inherit;
+      color: inherit;
+      background: none;
+      border: none;
+      cursor: pointer;
+      outline: none;
+      touch-action: manipulation;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+      font-feature-settings: "tnum" 1;
+    }
+
+    /* =========================================================================
+       2. KIOSK STAGE & BURN-IN PIXEL-SHIFT CONTAINER
+       ========================================================================= */
+    #app {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      background: var(--bg-amoled);
+      overflow: hidden;
+      /* Pixel-shift target for AMOLED burn-in protection */
+      transform: translate3d(0px, 0px, 0px);
+      transition: transform 1.2s ease-in-out;
+      will-change: transform;
+    }
+
+    .view {
+      position: absolute;
+      inset: 0;
+      bottom: 64px; /* Reserve clean space above bottom mode switcher */
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      visibility: hidden;
+      transition: opacity var(--transition-view), visibility 0s linear 250ms;
+      padding: 16px max(24px, env(safe-area-inset-left)) 8px max(24px, env(safe-area-inset-right));
+    }
+
+    .view.active {
+      opacity: 1;
+      pointer-events: auto;
+      visibility: visible;
+      transition: opacity var(--transition-view), visibility 0s linear 0s;
+    }
+
+    /* =========================================================================
+       3. VIEW 1: CLOCK
+       ========================================================================= */
+    #view-clock {
+      bottom: 0; /* True optical center across full screen */
+      padding-bottom: 24px;
+    }
+
+    .clock-stack {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      cursor: pointer;
+      padding: 20px 40px;
+      border-radius: 24px;
+    }
+
+    .clock-time-row {
+      display: inline-flex;
+      align-items: baseline;
+      justify-content: center;
+      gap: 12px;
+      line-height: 0.95;
+    }
+
+    .clock-time {
+      font-size: clamp(4.8rem, 29dvh, 11.5rem);
+      font-weight: 300;
+      letter-spacing: -0.03em;
+      color: var(--gold);
+      text-shadow: 0 0 32px var(--gold-glow);
+    }
+
+    .clock-ampm {
+      font-size: clamp(1.1rem, 5.5dvh, 2.2rem);
+      font-weight: 400;
+      letter-spacing: 0.14em;
+      color: var(--gold);
+      opacity: 0.72;
+      text-transform: uppercase;
+    }
+
+    .clock-ampm.hidden {
+      display: none;
+    }
+
+    .clock-date {
+      margin-top: clamp(10px, 3dvh, 22px);
+      font-size: clamp(0.95rem, 4.2dvh, 1.6rem);
+      font-weight: 400;
+      letter-spacing: 0.28em;
+      color: var(--text-primary);
+      opacity: 0.88;
+      text-transform: uppercase;
+    }
+
+    /* =========================================================================
+       4. VIEW 2: METRONOME
+       ========================================================================= */
+    .metro-layout {
+      width: 100%;
+      max-width: 780px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(14px, 4.2dvh, 28px);
+    }
+
+    .metro-main-row {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: clamp(16px, 4vw, 44px);
+    }
+
+    .metro-side-left {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 14px;
+    }
+
+    .metro-side-right {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 14px;
+    }
+
+    .metro-center {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(14px, 3vw, 28px);
+    }
+
+    .metro-bpm-block {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-width: clamp(120px, 22vw, 190px);
+    }
+
+    .metro-bpm-value {
+      font-size: clamp(3.4rem, 18dvh, 6.2rem);
+      font-weight: 300;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .metro-bpm-label {
+      margin-top: 4px;
+      font-size: 0.72rem;
+      letter-spacing: 0.26em;
+      color: var(--ui-muted);
+      text-transform: uppercase;
+    }
+
+    /* Shared minimalist circular buttons */
+    .btn-circle {
+      width: clamp(48px, 12.5dvh, 58px);
+      height: clamp(48px, 12.5dvh, 58px);
+      border-radius: 50%;
+      border: 1.5px solid var(--ui-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-primary);
+      background: transparent;
+      transition: border-color 150ms ease, background-color 150ms ease, transform 100ms ease, box-shadow 150ms ease;
+    }
+
+    .btn-circle:active {
+      transform: scale(0.93);
+      background: var(--surface-active);
+      border-color: var(--gold);
+    }
+
+    .btn-circle.primary {
+      width: clamp(56px, 14.5dvh, 68px);
+      height: clamp(56px, 14.5dvh, 68px);
+      border-color: var(--gold);
+      color: var(--gold);
+      box-shadow: 0 0 20px var(--gold-glow);
+    }
+
+    .btn-circle.primary.running {
+      background: var(--surface-active);
+      box-shadow: 0 0 28px var(--gold-glow-strong);
+    }
+
+    /* Minimalist pill buttons */
+    .btn-pill {
+      height: clamp(40px, 10.5dvh, 46px);
+      padding: 0 18px;
+      border-radius: 999px;
+      border: 1.5px solid var(--ui-muted);
+      color: var(--text-primary);
+      font-size: 0.85rem;
+      font-weight: 500;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease, transform 100ms ease;
+    }
+
+    .btn-pill:active {
+      transform: scale(0.95);
+      border-color: var(--gold);
+      color: var(--gold);
+      background: var(--surface-active);
+    }
+
+    .btn-pill.active {
+      border-color: var(--gold);
+      color: var(--gold);
+      background: var(--surface-active);
+      box-shadow: 0 0 14px var(--gold-glow);
+    }
+
+    .metro-dots {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(12px, 2.4vw, 22px);
+      min-height: 22px;
+    }
+
+    .beat-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      border: 1.5px solid var(--ui-muted);
+      background: transparent;
+      transition: background-color 60ms ease, border-color 60ms ease, transform 60ms ease, box-shadow 60ms ease;
+    }
+
+    .beat-dot.beat-accent {
+      width: 13px;
+      height: 13px;
+    }
+
+    .beat-dot.lit {
+      background: var(--gold);
+      border-color: var(--gold);
+      box-shadow: 0 0 14px var(--gold-glow-strong);
+      transform: scale(1.18);
+    }
+
+    .beat-dot.beat-accent.lit {
+      background: var(--gold-bright);
+      border-color: var(--gold-bright);
+      box-shadow: 0 0 22px rgba(240, 207, 101, 0.75);
+      transform: scale(1.3);
+    }
+
+    /* =========================================================================
+       5. VIEW 3: POMODORO TIMER
+       ========================================================================= */
+    .pomo-layout {
+      width: 100%;
+      max-width: 780px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: clamp(16px, 4vw, 48px);
+    }
+
+    .pomo-phases {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: clamp(8px, 2.2dvh, 14px);
+    }
+
+    .pomo-phase-btn {
+      min-width: 78px;
+      height: clamp(36px, 9.5dvh, 42px);
+      padding: 0 16px;
+      font-size: 0.82rem;
+    }
+
+    .pomo-ring-wrap {
+      position: relative;
+      width: clamp(200px, 66dvh, 276px);
+      height: clamp(200px, 66dvh, 276px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .pomo-svg {
+      width: 100%;
+      height: 100%;
+      transform: rotate(-90deg);
+      overflow: visible;
+    }
+
+    .pomo-track {
+      fill: none;
+      stroke: var(--ui-muted);
+      stroke-width: 2.5;
+      opacity: 0.45;
+    }
+
+    .pomo-progress {
+      fill: none;
+      stroke: var(--gold);
+      stroke-width: 3;
+      stroke-linecap: round;
+      filter: drop-shadow(0 0 6px var(--gold-glow-strong));
+    }
+
+    .pomo-readout {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .pomo-time {
+      font-size: clamp(2.6rem, 13.5dvh, 4.2rem);
+      font-weight: 300;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      line-height: 1.05;
+    }
+
+    .pomo-label {
+      margin-top: 6px;
+      font-size: clamp(0.62rem, 2.4dvh, 0.78rem);
+      font-weight: 500;
+      letter-spacing: 0.24em;
+      color: var(--gold);
+      text-transform: uppercase;
+    }
+
+    .pomo-controls {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 16px;
+    }
+
+    /* =========================================================================
+       6. VIEW 4: GUITAR TUNER (CHROMATIC)
+       ========================================================================= */
+    .tuner-layout {
+      width: 100%;
+      max-width: 760px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(4px, 1.5dvh, 12px);
+    }
+
+    .tuner-arc-wrap {
+      width: 100%;
+      max-width: 680px;
+      height: clamp(86px, 28dvh, 136px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .tuner-svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    .tuner-arc-path {
+      fill: none;
+      stroke: var(--ui-muted);
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      opacity: 0.7;
+    }
+
+    .tuner-tick {
+      stroke: var(--ui-muted);
+      stroke-width: 1.25;
+      stroke-linecap: round;
+      opacity: 0.65;
+    }
+
+    .tuner-tick-center {
+      stroke: var(--gold);
+      stroke-width: 2.25;
+      stroke-linecap: round;
+      filter: drop-shadow(0 0 6px var(--gold-glow-strong));
+    }
+
+    .tuner-accidental-mark {
+      fill: var(--ui-muted);
+      font-size: 18px;
+      font-weight: 400;
+      font-family: var(--font-sans);
+    }
+
+    .tuner-indicator {
+      fill: var(--text-primary);
+      opacity: 0.25;
+      transition: fill 120ms ease, opacity 180ms ease;
+    }
+
+    .tuner-indicator.active {
+      opacity: 1;
+      fill: var(--text-primary);
+      filter: drop-shadow(0 0 6px rgba(245, 245, 247, 0.45));
+    }
+
+    .tuner-indicator.in-tune {
+      opacity: 1;
+      fill: var(--gold-bright);
+      filter: drop-shadow(0 0 14px rgba(240, 207, 101, 0.95));
+    }
+
+    .tuner-readout {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: clamp(86px, 26dvh, 130px);
+    }
+
+    .tuner-note-row {
+      display: inline-flex;
+      align-items: flex-start;
+      justify-content: center;
+      line-height: 1;
+    }
+
+    .tuner-note {
+      font-size: clamp(3.4rem, 19dvh, 6rem);
+      font-weight: 300;
+      color: var(--text-primary);
+      letter-spacing: -0.02em;
+      transition: color 150ms ease, text-shadow 150ms ease;
+    }
+
+    .tuner-note.in-tune {
+      color: var(--gold);
+      text-shadow: 0 0 28px var(--gold-glow-strong);
+    }
+
+    .tuner-note.idle {
+      color: var(--ui-muted);
+    }
+
+    .tuner-sharp {
+      font-size: clamp(1.4rem, 7dvh, 2.4rem);
+      font-weight: 300;
+      margin-top: 0.15em;
+      margin-left: 2px;
+      color: inherit;
+    }
+
+    .tuner-cents {
+      margin-top: 6px;
+      font-size: clamp(0.8rem, 3.2dvh, 1rem);
+      letter-spacing: 0.18em;
+      color: var(--ui-muted);
+      text-transform: uppercase;
+      min-height: 1.3em;
+      transition: color 150ms ease;
+    }
+
+    .tuner-cents.in-tune {
+      color: var(--gold);
+    }
+
+    .tuner-status-panel {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      text-align: center;
+      max-width: 440px;
+      padding: 12px 20px;
+    }
+
+    .tuner-status-panel.visible {
+      display: flex;
+    }
+
+    .tuner-status-msg {
+      font-size: 0.92rem;
+      line-height: 1.5;
+      color: var(--text-primary);
+      opacity: 0.72;
+      letter-spacing: 0.02em;
+    }
+
+    /* =========================================================================
+       7. BOTTOM NAVIGATION BAR (MODE SWITCHER)
+       ========================================================================= */
+    .nav-bar {
+      position: fixed;
+      left: 50%;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(22px, 5vw, 44px);
+      padding: 6px 20px;
+      z-index: 20;
+      opacity: 1;
+      transition: opacity 600ms ease;
+    }
+
+    .nav-bar.dimmed {
+      opacity: 0.2;
+    }
+
+    .nav-btn {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--nav-muted);
+      transition: color 180ms ease, transform 120ms ease, background-color 180ms ease;
+    }
+
+    .nav-btn:hover,
+    .nav-btn:focus-visible {
+      color: var(--text-primary);
+    }
+
+    .nav-btn:active {
+      transform: scale(0.9);
+      color: var(--gold);
+      background: var(--surface-subtle);
+    }
+
+    /* Hide currently active mode's icon so only the 3 inactive modes are shown */
+    .nav-btn.is-current {
+      display: none;
+    }
+
+    .nav-btn svg {
+      width: 24px;
+      height: 24px;
+      stroke: currentColor;
+      stroke-width: 1.5;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    /* Compact portrait/short-height fallback guard */
+    @media (max-height: 360px) {
+      .view {
+        bottom: 54px;
+      }
+      .nav-bar {
+        bottom: 6px;
+      }
+      .nav-btn {
+        width: 42px;
+        height: 42px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main id="app">
+    <!-- =======================================================================
+         VIEW 1: CLOCK (DEFAULT)
+         ======================================================================= -->
+    <section id="view-clock" class="view active" aria-label="Clock">
+      <div id="clock-toggle" class="clock-stack" role="button" tabindex="0" aria-label="Toggle 12 or 24 hour time format">
+        <div class="clock-time-row">
+          <span id="clock-time" class="clock-time tabular">12:00</span>
+          <span id="clock-ampm" class="clock-ampm hidden">PM</span>
+        </div>
+        <div id="clock-date" class="clock-date">SUN, NOV 29</div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         VIEW 2: METRONOME
+         ======================================================================= -->
+    <section id="view-metronome" class="view" aria-label="Metronome">
+      <div class="metro-layout">
+        <div class="metro-main-row">
+          <!-- Left: Time Signature & Tap Tempo -->
+          <div class="metro-side-left">
+            <button id="metro-sig" class="btn-pill tabular" aria-label="Cycle time signature">4/4</button>
+            <button id="metro-tap" class="btn-pill" aria-label="Tap tempo">TAP</button>
+          </div>
+
+          <!-- Center: - BPM + -->
+          <div class="metro-center">
+            <button id="metro-dec" class="btn-circle" aria-label="Decrease BPM">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </button>
+
+            <div class="metro-bpm-block">
+              <div id="metro-bpm" class="metro-bpm-value tabular">120</div>
+              <div class="metro-bpm-label">BPM</div>
+            </div>
+
+            <button id="metro-inc" class="btn-circle" aria-label="Increase BPM">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </button>
+          </div>
+
+          <!-- Right: Play / Pause -->
+          <div class="metro-side-right">
+            <button id="metro-play" class="btn-circle primary" aria-label="Start metronome">
+              <svg id="metro-icon-play" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="7,4 20,12 7,20" />
+              </svg>
+              <svg id="metro-icon-pause" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" style="display:none">
+                <line x1="8" y1="5" x2="8" y2="19" />
+                <line x1="16" y1="5" x2="16" y2="19" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Beat Indicator Dots -->
+        <div id="metro-dots" class="metro-dots" aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         VIEW 3: POMODORO TIMER
+         ======================================================================= -->
+    <section id="view-pomodoro" class="view" aria-label="Pomodoro Timer">
+      <div class="pomo-layout">
+        <!-- Left: Phase Switch Pills -->
+        <div class="pomo-phases">
+          <button class="btn-pill pomo-phase-btn active" data-phase="focus">25m</button>
+          <button class="btn-pill pomo-phase-btn" data-phase="short">5m</button>
+          <button class="btn-pill pomo-phase-btn" data-phase="long">15m</button>
+        </div>
+
+        <!-- Center: Circular SVG Progress Ring -->
+        <div class="pomo-ring-wrap">
+          <svg class="pomo-svg" viewBox="0 0 220 220" aria-hidden="true">
+            <circle class="pomo-track" cx="110" cy="110" r="100" />
+            <circle id="pomo-progress" class="pomo-progress" cx="110" cy="110" r="100" />
+          </svg>
+          <div class="pomo-readout">
+            <div id="pomo-time" class="pomo-time tabular">25:00</div>
+            <div id="pomo-label" class="pomo-label">FOCUS</div>
+          </div>
+        </div>
+
+        <!-- Right: Play/Pause & Reset -->
+        <div class="pomo-controls">
+          <button id="pomo-play" class="btn-circle primary" aria-label="Start Pomodoro">
+            <svg id="pomo-icon-play" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="7,4 20,12 7,20" />
+            </svg>
+            <svg id="pomo-icon-pause" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" style="display:none">
+              <line x1="8" y1="5" x2="8" y2="19" />
+              <line x1="16" y1="5" x2="16" y2="19" />
+            </svg>
+          </button>
+
+          <button id="pomo-reset" class="btn-circle" aria-label="Reset Pomodoro">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+              <polyline points="3 3 3 8 8 8" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         VIEW 4: GUITAR TUNER (CHROMATIC)
+         ======================================================================= -->
+    <section id="view-tuner" class="view" aria-label="Guitar Tuner">
+      <div class="tuner-layout">
+        <!-- Wide Minimalist Horizontal Tuning Arc -->
+        <div id="tuner-meter" class="tuner-arc-wrap">
+          <svg class="tuner-svg" viewBox="0 0 600 120" aria-hidden="true">
+            <!-- Main shallow arc from x=60,y=92 to x=540,y=92 with peak at x=300,y=36 -->
+            <path id="tuner-arc-path" class="tuner-arc-path" d="M 60 92 Q 300 -18 540 92" />
+            <!-- Subtle ticks along the arc (generated dynamically via JS for geometric precision) -->
+            <g id="tuner-ticks"></g>
+            <!-- Center target tick -->
+            <line class="tuner-tick-center" x1="300" y1="22" x2="300" y2="52" />
+            <!-- Flat & Sharp markers -->
+            <text class="tuner-accidental-mark" x="28" y="96" text-anchor="middle">♭</text>
+            <text class="tuner-accidental-mark" x="572" y="96" text-anchor="middle">♯</text>
+            <!-- Moving pitch indicator dot -->
+            <circle id="tuner-dot" class="tuner-indicator" cx="300" cy="37" r="7.5" />
+          </svg>
+        </div>
+
+        <!-- Centered Note Name & Cents Offset -->
+        <div id="tuner-readout" class="tuner-readout">
+          <div class="tuner-note-row">
+            <span id="tuner-note" class="tuner-note idle">—</span>
+            <span id="tuner-sharp" class="tuner-sharp"></span>
+          </div>
+          <div id="tuner-cents" class="tuner-cents tabular">LISTENING</div>
+        </div>
+
+        <!-- Permission / Insecure Context Notice -->
+        <div id="tuner-status" class="tuner-status-panel">
+          <div id="tuner-status-msg" class="tuner-status-msg"></div>
+          <button id="tuner-enable-btn" class="btn-pill" style="display:none">Enable Mic</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- =========================================================================
+       BOTTOM MODE SWITCHER (Shows only the 3 inactive modes)
+       ========================================================================= -->
+  <nav id="nav-bar" class="nav-bar" aria-label="Mode switcher">
+    <!-- 1. Clock: minimalist clock face -->
+    <button class="nav-btn is-current" data-target="clock" aria-label="Clock">
+      <svg viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <polyline points="12 7 12 12 15.5 14" />
+      </svg>
+    </button>
+
+    <!-- 2. Metronome: minimalist pyramid & pendulum -->
+    <button class="nav-btn" data-target="metronome" aria-label="Metronome">
+      <svg viewBox="0 0 24 24">
+        <path d="M5.5 20h13L14.5 4h-5L5.5 20z" />
+        <line x1="12" y1="16.5" x2="17" y2="7.5" />
+        <circle cx="12" cy="17" r="1.2" />
+      </svg>
+    </button>
+
+    <!-- 3. Pomodoro Timer: minimalist hourglass -->
+    <button class="nav-btn" data-target="pomodoro" aria-label="Pomodoro Timer">
+      <svg viewBox="0 0 24 24">
+        <line x1="6.5" y1="3.5" x2="17.5" y2="3.5" />
+        <line x1="6.5" y1="20.5" x2="17.5" y2="20.5" />
+        <path d="M7.5 3.5v2.2c0 2.5 2 4.5 4.5 6.3 2.5-1.8 4.5-3.8 4.5-6.3V3.5" />
+        <path d="M7.5 20.5v-2.2c0-2.5 2-4.5 4.5-6.3 2.5 1.8 4.5 3.8 4.5 6.3v2.2" />
+      </svg>
+    </button>
+
+    <!-- 4. Guitar Tuner: minimalist tuning fork -->
+    <button class="nav-btn" data-target="tuner" aria-label="Guitar Tuner">
+      <svg viewBox="0 0 24 24">
+        <path d="M8.5 3.5v6.2a3.5 3.5 0 0 0 7 0V3.5" />
+        <line x1="12" y1="13.2" x2="12" y2="20.5" />
+        <circle cx="12" cy="20.5" r="0.8" />
+      </svg>
+    </button>
+  </nav>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* =======================================================================
+         SHARED AUDIO CONTEXT (Lazy-initialized on user interaction)
+         ======================================================================= */
+      let sharedAudioCtx = null;
+
+      function getAudioContext() {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        if (!sharedAudioCtx) {
+          sharedAudioCtx = new AudioCtx();
+        }
+        if (sharedAudioCtx.state === 'suspended') {
+          sharedAudioCtx.resume().catch(() => {});
+        }
+        return sharedAudioCtx;
+      }
+
+      /* =======================================================================
+         SAFE LOCALSTORAGE HELPERS
+         ======================================================================= */
+      function loadSetting(key, fallback) {
+        try {
+          const val = window.localStorage.getItem(key);
+          return val !== null ? val : fallback;
+        } catch {
+          return fallback;
+        }
+      }
+
+      function saveSetting(key, value) {
+        try {
+          window.localStorage.setItem(key, String(value));
+        } catch {
+          // Ignore storage errors in restricted kiosk contexts
+        }
+      }
+
+      /* =======================================================================
+         DEVICE KIOSK: SCREEN WAKE LOCK API
+         ======================================================================= */
+      let wakeLockSentinel = null;
+      let wakeLockRequestedOnce = false;
+
+      async function requestWakeLock() {
+        if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+        try {
+          if (wakeLockSentinel) return;
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+          wakeLockSentinel.addEventListener('release', () => {
+            wakeLockSentinel = null;
+          });
+        } catch {
+          // Silently ignore if battery saver or policy rejects wake lock
+        }
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && wakeLockRequestedOnce) {
+          requestWakeLock();
+        }
+      });
+
+      /* =======================================================================
+         AMOLED BURN-IN PROTECTION (±2px Pixel Shift every 3 minutes in Clock)
+         ======================================================================= */
+      const appEl = document.getElementById('app');
+      const PIXEL_SHIFT_INTERVAL_MS = 3 * 60 * 1000; // 3 minutes
+      const PIXEL_OFFSETS = [
+        [0, 0], [1, 0], [2, 1], [1, 2], [0, 2],
+        [-1, 2], [-2, 1], [-2, 0], [-2, -1], [-1, -2],
+        [0, -2], [1, -2], [2, -1], [2, 0]
+      ];
+      let pixelShiftIndex = 0;
+
+      function applyPixelShift(x, y) {
+        appEl.style.transform = `translate3d(${x}px, ${y}px, 0px)`;
+      }
+
+      setInterval(() => {
+        if (currentView === 'clock') {
+          pixelShiftIndex = (pixelShiftIndex + 1) % PIXEL_OFFSETS.length;
+          const [x, y] = PIXEL_OFFSETS[pixelShiftIndex];
+          applyPixelShift(x, y);
+        }
+      }, PIXEL_SHIFT_INTERVAL_MS);
+
+      /* =======================================================================
+         NAVIGATION, AUTO-DIM (8s), AND AUTO-RETURN (2m)
+         ======================================================================= */
+      const VIEWS = {
+        clock: document.getElementById('view-clock'),
+        metronome: document.getElementById('view-metronome'),
+        pomodoro: document.getElementById('view-pomodoro'),
+        tuner: document.getElementById('view-tuner')
+      };
+
+      const navBar = document.getElementById('nav-bar');
+      const navButtons = Array.from(navBar.querySelectorAll('.nav-btn'));
+
+      const NAV_DIM_DELAY_MS = 8000;        // 8 seconds in Clock mode
+      const AUTO_RETURN_DELAY_MS = 120000;  // 2 minutes idle in other modes
+
+      let currentView = 'clock';
+      let navDimTimer = null;
+      let autoReturnTimer = null;
+
+      function resetNavDimTimer() {
+        clearTimeout(navDimTimer);
+        navBar.classList.remove('dimmed');
+        if (currentView === 'clock') {
+          navDimTimer = setTimeout(() => {
+            if (currentView === 'clock') {
+              navBar.classList.add('dimmed');
+            }
+          }, NAV_DIM_DELAY_MS);
+        }
+      }
+
+      function isCurrentToolActive() {
+        if (currentView === 'metronome') return Metronome.isPlaying();
+        if (currentView === 'pomodoro') return Pomodoro.isRunning();
+        if (currentView === 'tuner') return Tuner.hasRecentPitch();
+        return true;
+      }
+
+      function resetAutoReturnTimer() {
+        clearTimeout(autoReturnTimer);
+        if (currentView === 'clock') return;
+        autoReturnTimer = setTimeout(() => {
+          if (currentView !== 'clock' && !isCurrentToolActive()) {
+            switchView('clock');
+          } else if (currentView !== 'clock') {
+            // Re-check periodically while active so idle countdown starts once paused
+            resetAutoReturnTimer();
+          }
+        }, AUTO_RETURN_DELAY_MS);
+      }
+
+      function registerUserActivity() {
+        if (!wakeLockRequestedOnce) {
+          wakeLockRequestedOnce = true;
+          requestWakeLock();
+        }
+        resetNavDimTimer();
+        resetAutoReturnTimer();
+      }
+
+      window.addEventListener('pointerdown', registerUserActivity, { passive: true });
+
+      function switchView(target) {
+        if (!VIEWS[target] || target === currentView) return;
+
+        // Hardware & audio teardown for the view being left
+        if (currentView === 'tuner') {
+          Tuner.stop();
+        }
+        if (currentView === 'metronome' && Metronome.isPlaying()) {
+          Metronome.stop();
+        }
+
+        // Crossfade views
+        VIEWS[currentView].classList.remove('active');
+        currentView = target;
+        VIEWS[currentView].classList.add('active');
+
+        // Reset pixel shift cleanly when interacting with non-clock tools
+        if (currentView !== 'clock') {
+          applyPixelShift(0, 0);
+        }
+
+        // Update bottom switcher: hide current mode, show the 3 inactive modes
+        navButtons.forEach((btn) => {
+          btn.classList.toggle('is-current', btn.dataset.target === currentView);
+        });
+
+        // Hardware lifecycle for entering Tuner
+        if (currentView === 'tuner') {
+          Tuner.enter();
+        }
+
+        resetNavDimTimer();
+        resetAutoReturnTimer();
+      }
+
+      navButtons.forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          getAudioContext(); // Unlock audio on navigation gesture
+          switchView(btn.dataset.target);
+        });
+      });
+
+      // Initialize dim timer on load
+      resetNavDimTimer();
+
+      /* =======================================================================
+         VIEW 1: CLOCK MODULE
+         ======================================================================= */
+      const Clock = (() => {
+        const timeEl = document.getElementById('clock-time');
+        const ampmEl = document.getElementById('clock-ampm');
+        const dateEl = document.getElementById('clock-date');
+        const toggleEl = document.getElementById('clock-toggle');
+
+        const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+        const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+        let is24Hour = loadSetting('deskclock_24h', '0') === '1';
+
+        function render() {
+          const now = new Date();
+          let hours = now.getHours();
+          const minutes = String(now.getMinutes()).padStart(2, '0');
+
+          if (is24Hour) {
+            timeEl.textContent = `${String(hours).padStart(2, '0')}:${minutes}`;
+            ampmEl.classList.add('hidden');
+          } else {
+            const period = hours >= 12 ? 'PM' : 'AM';
+            hours = hours % 12 || 12;
+            timeEl.textContent = `${hours}:${minutes}`;
+            ampmEl.textContent = period;
+            ampmEl.classList.remove('hidden');
+          }
+
+          const dayStr = DAYS[now.getDay()];
+          const monthStr = MONTHS[now.getMonth()];
+          const dateNum = now.getDate();
+          dateEl.textContent = `${dayStr}, ${monthStr} ${dateNum}`;
+        }
+
+        function toggleFormat() {
+          is24Hour = !is24Hour;
+          saveSetting('deskclock_24h', is24Hour ? '1' : '0');
+          render();
+        }
+
+        toggleEl.addEventListener('click', toggleFormat);
+        toggleEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleFormat();
+          }
+        });
+
+        render();
+        // Lightweight poll so minute boundaries update promptly without drift
+        setInterval(render, 500);
+
+        return { render };
+      })();
+
+      /* =======================================================================
+         VIEW 2: METRONOME MODULE (Web Audio Lookahead Scheduler)
+         ======================================================================= */
+      const Metronome = (() => {
+        const bpmEl = document.getElementById('metro-bpm');
+        const sigBtn = document.getElementById('metro-sig');
+        const tapBtn = document.getElementById('metro-tap');
+        const decBtn = document.getElementById('metro-dec');
+        const incBtn = document.getElementById('metro-inc');
+        const playBtn = document.getElementById('metro-play');
+        const iconPlay = document.getElementById('metro-icon-play');
+        const iconPause = document.getElementById('metro-icon-pause');
+        const dotsWrap = document.getElementById('metro-dots');
+
+        const MIN_BPM = 40;
+        const MAX_BPM = 240;
+        const SIGNATURES = [
+          { label: '4/4', beats: 4 },
+          { label: '3/4', beats: 3 },
+          { label: '6/8', beats: 6 },
+          { label: '5/4', beats: 5 },
+          { label: '7/8', beats: 7 }
+        ];
+
+        // Lookahead scheduler constants
+        const LOOKAHEAD_MS = 25;         // Scheduler timer interval (ms)
+        const SCHEDULE_AHEAD_S = 0.1;    // Schedule audio 100ms ahead
+
+        let bpm = Math.min(MAX_BPM, Math.max(MIN_BPM, parseInt(loadSetting('deskclock_bpm', '120'), 10) || 120));
+        let sigIndex = 0;
+        let playing = false;
+        let currentBeat = 0;
+        let nextNoteTime = 0;
+        let schedulerTimer = null;
+        let visualRafId = null;
+        let activeDotIndex = -1;
+        let dotFlashTimeout = null;
+        const noteQueue = []; // { beat, time }
+
+        // Tap tempo state
+        let tapTimestamps = [];
+
+        function setBpm(val) {
+          bpm = Math.min(MAX_BPM, Math.max(MIN_BPM, Math.round(val)));
+          bpmEl.textContent = bpm;
+          saveSetting('deskclock_bpm', bpm);
+        }
+
+        function buildDots() {
+          const count = SIGNATURES[sigIndex].beats;
+          dotsWrap.innerHTML = '';
+          for (let i = 0; i < count; i++) {
+            const dot = document.createElement('div');
+            dot.className = i === 0 ? 'beat-dot beat-accent' : 'beat-dot';
+            dotsWrap.appendChild(dot);
+          }
+          sigBtn.textContent = SIGNATURES[sigIndex].label;
+        }
+
+        function clearDots() {
+          const dots = dotsWrap.children;
+          for (let i = 0; i < dots.length; i++) {
+            dots[i].classList.remove('lit');
+          }
+          activeDotIndex = -1;
+        }
+
+        /**
+         * Synthesizes a crisp, low-latency woodblock click at exact AudioContext time.
+         * Beat 1 gets a brighter higher-pitched accent; subsequent beats are warmer/lower.
+         */
+        function scheduleClick(beatNumber, time) {
+          const ctx = getAudioContext();
+          if (!ctx) return;
+
+          const isAccent = beatNumber === 0;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+
+          // Woodblock-like crisp tone with brief downward pitch snap
+          osc.type = 'triangle';
+          const startFreq = isAccent ? 1320 : 880;
+          const endFreq = isAccent ? 980 : 660;
+          osc.frequency.setValueAtTime(startFreq, time);
+          osc.frequency.exponentialRampToValueAtTime(endFreq, time + 0.028);
+
+          // Ultra-fast attack, tight percussive decay
+          const peakGain = isAccent ? 0.52 : 0.32;
+          gain.gain.setValueAtTime(0.0001, time);
+          gain.gain.linearRampToValueAtTime(peakGain, time + 0.002);
+          gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.042);
+
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+
+          osc.start(time);
+          osc.stop(time + 0.05);
+
+          noteQueue.push({ beat: beatNumber, time });
+        }
+
+        function advanceNote() {
+          const secondsPerBeat = 60.0 / bpm;
+          nextNoteTime += secondsPerBeat;
+          currentBeat = (currentBeat + 1) % SIGNATURES[sigIndex].beats;
+        }
+
+        function scheduler() {
+          const ctx = getAudioContext();
+          if (!ctx || !playing) return;
+          while (nextNoteTime < ctx.currentTime + SCHEDULE_AHEAD_S) {
+            scheduleClick(currentBeat, nextNoteTime);
+            advanceNote();
+          }
+        }
+
+        function drawVisualLoop() {
+          if (!playing) return;
+          const ctx = getAudioContext();
+          if (ctx) {
+            const now = ctx.currentTime;
+            let beatToDisplay = -1;
+            while (noteQueue.length && noteQueue[0].time <= now + 0.015) {
+              beatToDisplay = noteQueue[0].beat;
+              noteQueue.shift();
+            }
+            if (beatToDisplay !== -1) {
+              clearDots();
+              const dot = dotsWrap.children[beatToDisplay];
+              if (dot) {
+                dot.classList.add('lit');
+                activeDotIndex = beatToDisplay;
+              }
+              clearTimeout(dotFlashTimeout);
+              const flashDuration = Math.min(140, (60000 / bpm) * 0.45);
+              dotFlashTimeout = setTimeout(() => {
+                if (activeDotIndex === beatToDisplay && dotsWrap.children[beatToDisplay]) {
+                  dotsWrap.children[beatToDisplay].classList.remove('lit');
+                }
+              }, flashDuration);
+            }
+          }
+          visualRafId = requestAnimationFrame(drawVisualLoop);
+        }
+
+        function start() {
+          const ctx = getAudioContext();
+          if (!ctx) return;
+          playing = true;
+          currentBeat = 0;
+          noteQueue.length = 0;
+          nextNoteTime = ctx.currentTime + 0.05;
+
+          playBtn.classList.add('running');
+          playBtn.setAttribute('aria-label', 'Pause metronome');
+          iconPlay.style.display = 'none';
+          iconPause.style.display = '';
+
+          scheduler();
+          schedulerTimer = setInterval(scheduler, LOOKAHEAD_MS);
+          visualRafId = requestAnimationFrame(drawVisualLoop);
+        }
+
+        function stop() {
+          playing = false;
+          clearInterval(schedulerTimer);
+          schedulerTimer = null;
+          cancelAnimationFrame(visualRafId);
+          visualRafId = null;
+          clearTimeout(dotFlashTimeout);
+          noteQueue.length = 0;
+          clearDots();
+
+          playBtn.classList.remove('running');
+          playBtn.setAttribute('aria-label', 'Start metronome');
+          iconPlay.style.display = '';
+          iconPause.style.display = 'none';
+          resetAutoReturnTimer();
+        }
+
+        playBtn.addEventListener('click', () => {
+          if (playing) stop();
+          else start();
+        });
+
+        sigBtn.addEventListener('click', () => {
+          sigIndex = (sigIndex + 1) % SIGNATURES.length;
+          currentBeat = 0;
+          buildDots();
+        });
+
+        // Tap tempo
+        tapBtn.addEventListener('click', () => {
+          const now = performance.now();
+          if (tapTimestamps.length && now - tapTimestamps[tapTimestamps.length - 1] > 2000) {
+            tapTimestamps = [];
+          }
+          tapTimestamps.push(now);
+          if (tapTimestamps.length > 6) {
+            tapTimestamps.shift();
+          }
+          if (tapTimestamps.length >= 2) {
+            let totalInterval = 0;
+            for (let i = 1; i < tapTimestamps.length; i++) {
+              totalInterval += tapTimestamps[i] - tapTimestamps[i - 1];
+            }
+            const avgInterval = totalInterval / (tapTimestamps.length - 1);
+            if (avgInterval > 0) {
+              setBpm(60000 / avgInterval);
+            }
+          }
+        });
+
+        // Step buttons: tap for ±1, press-and-hold for rapid adjustment
+        function bindHoldButton(btn, delta) {
+          let holdTimeout = null;
+          let repeatInterval = null;
+          let stepCount = 0;
+
+          function clearHold() {
+            clearTimeout(holdTimeout);
+            clearInterval(repeatInterval);
+            holdTimeout = null;
+            repeatInterval = null;
+            stepCount = 0;
+          }
+
+          btn.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            setBpm(bpm + delta);
+            clearHold();
+            holdTimeout = setTimeout(() => {
+              repeatInterval = setInterval(() => {
+                stepCount++;
+                const accel = stepCount > 12 ? 3 : 1;
+                setBpm(bpm + delta * accel);
+              }, 70);
+            }, 340);
+          });
+
+          btn.addEventListener('pointerup', clearHold);
+          btn.addEventListener('pointercancel', clearHold);
+          btn.addEventListener('pointerleave', clearHold);
+        }
+
+        bindHoldButton(decBtn, -1);
+        bindHoldButton(incBtn, 1);
+
+        // Initial render
+        setBpm(bpm);
+        buildDots();
+
+        return {
+          isPlaying: () => playing,
+          stop
+        };
+      })();
+
+      /* =======================================================================
+         VIEW 3: POMODORO TIMER MODULE
+         ======================================================================= */
+      const Pomodoro = (() => {
+        const progressCircle = document.getElementById('pomo-progress');
+        const timeEl = document.getElementById('pomo-time');
+        const labelEl = document.getElementById('pomo-label');
+        const playBtn = document.getElementById('pomo-play');
+        const iconPlay = document.getElementById('pomo-icon-play');
+        const iconPause = document.getElementById('pomo-icon-pause');
+        const resetBtn = document.getElementById('pomo-reset');
+        const phaseBtns = Array.from(document.querySelectorAll('.pomo-phase-btn'));
+
+        const PHASES = {
+          focus: { label: 'FOCUS', durationSec: 25 * 60 },
+          short: { label: 'SHORT BREAK', durationSec: 5 * 60 },
+          long:  { label: 'LONG BREAK', durationSec: 15 * 60 }
+        };
+
+        const RADIUS = 100;
+        const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+        progressCircle.style.strokeDasharray = `${CIRCUMFERENCE}`;
+        progressCircle.style.strokeDashoffset = '0';
+
+        let currentPhase = 'focus';
+        let completedFocusCount = 0;
+        let totalMs = PHASES.focus.durationSec * 1000;
+        let remainingMs = totalMs;
+        let running = false;
+        let endTimestamp = 0;
+        let rafId = null;
+
+        /**
+         * Synthesizes a gentle, warm harmonic chime on session completion.
+         */
+        function playCompletionChime() {
+          const ctx = getAudioContext();
+          if (!ctx) return;
+
+          const now = ctx.currentTime + 0.03;
+          // Warm A-major 9th arpeggiated bell tones
+          const notes = [
+            { freq: 440.00, delay: 0.00, dur: 1.8, amp: 0.16 }, // A4
+            { freq: 554.37, delay: 0.14, dur: 1.8, amp: 0.14 }, // C#5
+            { freq: 659.25, delay: 0.28, dur: 2.0, amp: 0.14 }, // E5
+            { freq: 987.77, delay: 0.44, dur: 2.4, amp: 0.09 }  // B5
+          ];
+
+          notes.forEach(({ freq, delay, dur, amp }) => {
+            const osc = ctx.createOscillator();
+            const overtone = ctx.createOscillator();
+            const gain = ctx.createGain();
+            const overGain = ctx.createGain();
+
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + delay);
+
+            overtone.type = 'sine';
+            overtone.frequency.setValueAtTime(freq * 2, now + delay);
+
+            gain.gain.setValueAtTime(0.0001, now + delay);
+            gain.gain.linearRampToValueAtTime(amp, now + delay + 0.025);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+
+            overGain.gain.setValueAtTime(0.0001, now + delay);
+            overGain.gain.linearRampToValueAtTime(amp * 0.22, now + delay + 0.02);
+            overGain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur * 0.55);
+
+            osc.connect(gain);
+            overtone.connect(overGain);
+            gain.connect(ctx.destination);
+            overGain.connect(ctx.destination);
+
+            osc.start(now + delay);
+            osc.stop(now + delay + dur + 0.05);
+            overtone.start(now + delay);
+            overtone.stop(now + delay + dur * 0.6 + 0.05);
+          });
+        }
+
+        function render() {
+          const ceilSec = Math.max(0, Math.ceil(remainingMs / 1000));
+          const mins = String(Math.floor(ceilSec / 60)).padStart(2, '0');
+          const secs = String(ceilSec % 60).padStart(2, '0');
+          timeEl.textContent = `${mins}:${secs}`;
+          labelEl.textContent = PHASES[currentPhase].label;
+
+          const fraction = totalMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalMs)) : 0;
+          const offset = CIRCUMFERENCE * (1 - fraction);
+          progressCircle.style.strokeDashoffset = `${offset.toFixed(2)}`;
+
+          phaseBtns.forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.phase === currentPhase);
+          });
+        }
+
+        function updatePlayButtonUI() {
+          playBtn.classList.toggle('running', running);
+          playBtn.setAttribute('aria-label', running ? 'Pause Pomodoro' : 'Start Pomodoro');
+          iconPlay.style.display = running ? 'none' : '';
+          iconPause.style.display = running ? '' : 'none';
+        }
+
+        function pause() {
+          if (!running) return;
+          running = false;
+          cancelAnimationFrame(rafId);
+          rafId = null;
+          remainingMs = Math.max(0, endTimestamp - performance.now());
+          updatePlayButtonUI();
+          render();
+          resetAutoReturnTimer();
+        }
+
+        function setPhase(phaseKey) {
+          pause();
+          currentPhase = phaseKey;
+          totalMs = PHASES[phaseKey].durationSec * 1000;
+          remainingMs = totalMs;
+          render();
+        }
+
+        function onComplete() {
+          running = false;
+          cancelAnimationFrame(rafId);
+          rafId = null;
+          updatePlayButtonUI();
+          playCompletionChime();
+
+          // Automatically queue the next logical phase
+          if (currentPhase === 'focus') {
+            completedFocusCount++;
+            const nextPhase = completedFocusCount % 4 === 0 ? 'long' : 'short';
+            setPhase(nextPhase);
+          } else {
+            setPhase('focus');
+          }
+        }
+
+        function tick() {
+          if (!running) return;
+          remainingMs = endTimestamp - performance.now();
+          if (remainingMs <= 0) {
+            remainingMs = 0;
+            render();
+            onComplete();
+            return;
+          }
+          render();
+          rafId = requestAnimationFrame(tick);
+        }
+
+        function start() {
+          if (running) return;
+          getAudioContext(); // Ensure chime audio context is unlocked
+          if (remainingMs <= 0) {
+            remainingMs = totalMs;
+          }
+          running = true;
+          endTimestamp = performance.now() + remainingMs;
+          updatePlayButtonUI();
+          rafId = requestAnimationFrame(tick);
+        }
+
+        playBtn.addEventListener('click', () => {
+          if (running) pause();
+          else start();
+        });
+
+        resetBtn.addEventListener('click', () => {
+          setPhase(currentPhase);
+        });
+
+        phaseBtns.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            setPhase(btn.dataset.phase);
+          });
+        });
+
+        render();
+
+        return {
+          isRunning: () => running
+        };
+      })();
+
+      /* =======================================================================
+         VIEW 4: GUITAR TUNER MODULE (Chromatic Autocorrelation / YIN)
+         ======================================================================= */
+      const Tuner = (() => {
+        const meterWrap = document.getElementById('tuner-meter');
+        const readoutWrap = document.getElementById('tuner-readout');
+        const ticksGroup = document.getElementById('tuner-ticks');
+        const dotEl = document.getElementById('tuner-dot');
+        const noteEl = document.getElementById('tuner-note');
+        const sharpEl = document.getElementById('tuner-sharp');
+        const centsEl = document.getElementById('tuner-cents');
+        const statusPanel = document.getElementById('tuner-status');
+        const statusMsg = document.getElementById('tuner-status-msg');
+        const enableBtn = document.getElementById('tuner-enable-btn');
+
+        const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+        const MIN_FREQ = 65;     // Below low E2 (82.4 Hz) to support drop tunings
+        const MAX_FREQ = 1000;   // Upper guitar range
+        const RMS_GATE = 0.012;  // Noise gate threshold to suppress room noise
+        const FFT_SIZE = 2048;
+
+        // Quadratic Bezier geometry for arc: P0=(60,92), P1=(300,-18), P2=(540,92)
+        const P0 = { x: 60, y: 92 };
+        const P1 = { x: 300, y: -18 };
+        const P2 = { x: 540, y: 92 };
+
+        function pointOnArc(t) {
+          const inv = 1 - t;
+          const x = inv * inv * P0.x + 2 * inv * t * P1.x + t * t * P2.x;
+          const y = inv * inv * P0.y + 2 * inv * t * P1.y + t * t * P2.y;
+          // Tangent derivative for normal tick marks
+          const dx = 2 * inv * (P1.x - P0.x) + 2 * t * (P2.x - P1.x);
+          const dy = 2 * inv * (P1.y - P0.y) + 2 * t * (P2.y - P1.y);
+          const len = Math.hypot(dx, dy) || 1;
+          return { x, y, nx: -dy / len, ny: dx / len };
+        }
+
+        // Generate minimalist tick marks along the arc (-50 to +50 cents in 10-cent steps)
+        (function buildTicks() {
+          const steps = [-50, -40, -30, -20, -10, 10, 20, 30, 40, 50];
+          steps.forEach((cents) => {
+            const t = (cents + 50) / 100;
+            const pt = pointOnArc(t);
+            const halfLen = cents % 25 === 0 ? 7 : 4.5;
+            const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            line.setAttribute('class', 'tuner-tick');
+            line.setAttribute('x1', (pt.x - pt.nx * halfLen).toFixed(1));
+            line.setAttribute('y1', (pt.y - pt.ny * halfLen).toFixed(1));
+            line.setAttribute('x2', (pt.x + pt.nx * halfLen).toFixed(1));
+            line.setAttribute('y2', (pt.y + pt.ny * halfLen).toFixed(1));
+            ticksGroup.appendChild(line);
+          });
+        })();
+
+        // Hardware & analysis state
+        let mediaStream = null;
+        let sourceNode = null;
+        let analyserNode = null;
+        let timeBuffer = null;
+        let rafId = null;
+        let active = false;
+
+        // Visual smoothing state
+        let displayedCents = 0;
+        let targetCents = 0;
+        let hasSignal = false;
+        let lastPitchTime = 0;
+
+        function showStatus(message, showRetryButton) {
+          meterWrap.style.display = 'none';
+          readoutWrap.style.display = 'none';
+          statusPanel.classList.add('visible');
+          statusMsg.textContent = message;
+          enableBtn.style.display = showRetryButton ? '' : 'none';
+        }
+
+        function showMeter() {
+          statusPanel.classList.remove('visible');
+          meterWrap.style.display = '';
+          readoutWrap.style.display = '';
+        }
+
+        function resetDisplay() {
+          displayedCents = 0;
+          targetCents = 0;
+          hasSignal = false;
+          const center = pointOnArc(0.5);
+          dotEl.setAttribute('cx', center.x.toFixed(1));
+          dotEl.setAttribute('cy', center.y.toFixed(1));
+          dotEl.classList.remove('active', 'in-tune');
+          noteEl.textContent = '—';
+          noteEl.classList.add('idle');
+          noteEl.classList.remove('in-tune');
+          sharpEl.textContent = '';
+          centsEl.textContent = 'LISTENING';
+          centsEl.classList.remove('in-tune');
+        }
+
+        /**
+         * Pitch detection using cumulative mean normalized difference (YIN)
+         * with parabolic interpolation for sub-sample accuracy across 65 Hz – 1000 Hz.
+         */
+        function detectPitch(buf, sampleRate) {
+          // 1. RMS noise gate
+          let sumSq = 0;
+          for (let i = 0; i < buf.length; i++) {
+            sumSq += buf[i] * buf[i];
+          }
+          const rms = Math.sqrt(sumSq / buf.length);
+          if (rms < RMS_GATE) return -1;
+
+          const minLag = Math.floor(sampleRate / MAX_FREQ);
+          const maxLag = Math.min(Math.floor(sampleRate / MIN_FREQ), Math.floor(buf.length / 2));
+          if (maxLag <= minLag) return -1;
+
+          const halfLen = Math.floor(buf.length / 2);
+          const diff = new Float32Array(maxLag + 1);
+
+          // 2. Squared difference function (from tau=1 so CMND runningSum is exact)
+          for (let tau = 1; tau <= maxLag; tau++) {
+            let sum = 0;
+            for (let i = 0; i < halfLen; i++) {
+              const delta = buf[i] - buf[i + tau];
+              sum += delta * delta;
+            }
+            diff[tau] = sum;
+          }
+
+          // 3. Cumulative mean normalized difference (CMND)
+          const cmnd = new Float32Array(maxLag + 1);
+          cmnd[0] = 1;
+          let runningSum = 0;
+          for (let tau = 1; tau <= maxLag; tau++) {
+            runningSum += diff[tau];
+            cmnd[tau] = runningSum > 0 ? (diff[tau] * tau) / runningSum : 1;
+          }
+
+          // 4. First local minimum below threshold
+          const THRESHOLD = 0.14;
+          let bestTau = -1;
+          for (let tau = minLag; tau < maxLag; tau++) {
+            if (cmnd[tau] < THRESHOLD) {
+              while (tau + 1 < maxLag && cmnd[tau + 1] < cmnd[tau]) {
+                tau++;
+              }
+              bestTau = tau;
+              break;
+            }
+          }
+
+          if (bestTau === -1) return -1;
+
+          // 5. Parabolic interpolation around bestTau
+          let refinedTau = bestTau;
+          if (bestTau > minLag && bestTau < maxLag) {
+            const s0 = cmnd[bestTau - 1];
+            const s1 = cmnd[bestTau];
+            const s2 = cmnd[bestTau + 1];
+            const denom = 2 * (2 * s1 - s2 - s0);
+            if (Math.abs(denom) > 1e-6) {
+              refinedTau = bestTau + (s2 - s0) / denom;
+            }
+          }
+
+          const freq = sampleRate / refinedTau;
+          if (freq < MIN_FREQ || freq > MAX_FREQ) return -1;
+          return freq;
+        }
+
+        function freqToNoteData(freq) {
+          const midiFloat = 69 + 12 * Math.log2(freq / 440);
+          const midiNearest = Math.round(midiFloat);
+          const cents = (midiFloat - midiNearest) * 100;
+          const noteIndex = ((midiNearest % 12) + 12) % 12;
+          const full = NOTE_NAMES[noteIndex];
+          return {
+            letter: full[0],
+            isSharp: full.length > 1,
+            cents
+          };
+        }
+
+        function analysisLoop() {
+          if (!active || !analyserNode) return;
+
+          analyserNode.getFloatTimeDomainData(timeBuffer);
+          const ctx = getAudioContext();
+          const freq = ctx ? detectPitch(timeBuffer, ctx.sampleRate) : -1;
+          const now = performance.now();
+
+          if (freq > 0) {
+            const { letter, isSharp, cents } = freqToNoteData(freq);
+            hasSignal = true;
+            lastPitchTime = now;
+            targetCents = Math.max(-50, Math.min(50, cents));
+
+            const inTune = Math.abs(cents) <= 3;
+            noteEl.textContent = letter;
+            sharpEl.textContent = isSharp ? '♯' : '';
+            noteEl.classList.remove('idle');
+            noteEl.classList.toggle('in-tune', inTune);
+
+            const roundedCents = Math.round(cents);
+            if (inTune) {
+              centsEl.textContent = 'IN TUNE';
+              centsEl.classList.add('in-tune');
+            } else {
+              const sign = roundedCents > 0 ? '+' : '';
+              centsEl.textContent = `${sign}${roundedCents} ¢`;
+              centsEl.classList.remove('in-tune');
+            }
+          } else if (hasSignal && now - lastPitchTime > 1200) {
+            // Gently return to idle if guitar string has decayed
+            hasSignal = false;
+            targetCents = 0;
+            noteEl.classList.remove('in-tune');
+            noteEl.classList.add('idle');
+            centsEl.textContent = 'LISTENING';
+            centsEl.classList.remove('in-tune');
+          }
+
+          // Smooth indicator interpolation along the arc
+          displayedCents += (targetCents - displayedCents) * 0.22;
+          const t = (displayedCents + 50) / 100;
+          const pt = pointOnArc(t);
+          dotEl.setAttribute('cx', pt.x.toFixed(2));
+          dotEl.setAttribute('cy', pt.y.toFixed(2));
+
+          const dotInTune = hasSignal && Math.abs(displayedCents) <= 3;
+          dotEl.classList.toggle('active', hasSignal && !dotInTune);
+          dotEl.classList.toggle('in-tune', dotInTune);
+
+          rafId = requestAnimationFrame(analysisLoop);
+        }
+
+        async function startMic() {
+          // Verify secure context & mediaDevices availability
+          if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+            showStatus(
+              'Microphone access is unavailable in this context. Open this app over HTTPS or localhost to use the Guitar Tuner.',
+              false
+            );
+            return;
+          }
+
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+              audio: {
+                echoCancellation: false,
+                noiseSuppression: false,
+                autoGainControl: false
+              },
+              video: false
+            });
+
+            // Guard against user switching away while permission prompt was open
+            if (currentView !== 'tuner') {
+              stream.getTracks().forEach((track) => track.stop());
+              return;
+            }
+
+            const ctx = getAudioContext();
+            if (!ctx) {
+              stream.getTracks().forEach((track) => track.stop());
+              showStatus('Web Audio API is not supported in this browser.', false);
+              return;
+            }
+
+            mediaStream = stream;
+            sourceNode = ctx.createMediaStreamSource(stream);
+            analyserNode = ctx.createAnalyser();
+            analyserNode.fftSize = FFT_SIZE;
+            analyserNode.smoothingTimeConstant = 0;
+            sourceNode.connect(analyserNode);
+
+            timeBuffer = new Float32Array(analyserNode.fftSize);
+            active = true;
+            lastPitchTime = 0;
+
+            showMeter();
+            resetDisplay();
+            rafId = requestAnimationFrame(analysisLoop);
+          } catch (err) {
+            const denied = err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError');
+            showStatus(
+              denied
+                ? 'Microphone permission is required for pitch detection.'
+                : 'Unable to access microphone. Ensure you are on localhost or HTTPS.',
+              true
+            );
+          }
+        }
+
+        function enter() {
+          stop(); // Guarantee clean state
+          startMic();
+        }
+
+        /**
+         * Strict hardware lifecycle: immediately release all microphone tracks
+         * and disconnect audio nodes whenever leaving Tuner mode.
+         */
+        function stop() {
+          active = false;
+          if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+          if (sourceNode) {
+            try { sourceNode.disconnect(); } catch {}
+            sourceNode = null;
+          }
+          if (analyserNode) {
+            try { analyserNode.disconnect(); } catch {}
+            analyserNode = null;
+          }
+          if (mediaStream) {
+            mediaStream.getTracks().forEach((track) => track.stop());
+            mediaStream = null;
+          }
+          timeBuffer = null;
+          resetDisplay();
+        }
+
+        enableBtn.addEventListener('click', () => {
+          getAudioContext();
+          startMic();
+        });
+
+        // Extra safety: release mic if page is hidden or unloaded
+        window.addEventListener('pagehide', stop);
+
+        return {
+          enter,
+          stop,
+          hasRecentPitch: () => active && lastPitchTime > 0 && (performance.now() - lastPitchTime < 15000)
+        };
+      })();
+    })();
+  </script>
+</body>
+</html>
